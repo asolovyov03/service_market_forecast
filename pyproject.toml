@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "services-market-forecast"
+version = "0.1.0"
+description = "Помесячный прогноз оборота выбранных категорий услуг в России"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    "pandas>=2.2.3,<3",
+    "openpyxl>=3.1.5,<4",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
