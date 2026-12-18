@@ -1,0 +1,362 @@
+{
+  "version": "20261207T003354719670Z",
+  "retrieved_at": "2026-12-07T00:33:54.719670+00:00",
+  "start": "2017-01",
+  "end": "2026-12",
+  "indicators": {
+    "57792": {
+      "source": "https://www.fedstat.ru/indicator/57792",
+      "endpoint": "https://www.fedstat.ru/indicator/dataGrid.do?id=57792",
+      "parameters": [
+        [
+          "lineObjectIds",
+          "0"
+        ],
+        [
+          "lineObjectIds",
+          "57831"
+        ],
+        [
+          "lineObjectIds",
+          "57939"
+        ],
+        [
+          "lineObjectIds",
+          "30611"
+        ],
+        [
+          "columnObjectIds",
+          "3"
+        ],
+        [
+          "columnObjectIds",
+          "33560"
+        ],
+        [
+          "selectedFilterIds",
+          "0_57792"
+        ],
+        [
+          "selectedFilterIds",
+          "3_2017"
+        ],
+        [
+          "selectedFilterIds",
+          "3_2018"
+        ],
+        [
+          "selectedFilterIds",
+          "3_2019"
+        ],
+        [
+          "selectedFilterIds",
+          "3_2020"
+        ],
+        [
+          "selectedFilterIds",
+          "3_2021"
+        ],
+        [
+          "selectedFilterIds",
+          "3_2022"
+        ],
+        [
+          "selectedFilterIds",
+          "3_2023"
+        ],
+        [
+          "selectedFilterIds",
+          "3_2024"
+        ],
+        [
+          "selectedFilterIds",
+          "3_2025"
+        ],
+        [
+          "selectedFilterIds",
+          "3_2026"
+        ],
+        [
+          "selectedFilterIds",
+          "57831_1688487"
+        ],
+        [
+          "selectedFilterIds",
+          "57831_1849012"
+        ],
+        [
+          "selectedFilterIds",
+          "57939_1758093"
+        ],
+        [
+          "selectedFilterIds",
+          "57939_1758095"
+        ],
+        [
+          "selectedFilterIds",
+          "57939_1758092"
+        ],
+        [
+          "selectedFilterIds",
+          "57939_1758089"
+        ],
+        [
+          "selectedFilterIds",
+          "57939_1758094"
+        ],
+        [
+          "selectedFilterIds",
+          "57939_1758088"
+        ],
+        [
+          "selectedFilterIds",
+          "57939_1758090"
+        ],
+        [
+          "selectedFilterIds",
+          "57939_1758097"
+        ],
+        [
+          "selectedFilterIds",
+          "57939_1758098"
+        ],
+        [
+          "selectedFilterIds",
+          "57939_1758100"
+        ],
+        [
+          "selectedFilterIds",
+          "30611_950352"
+        ],
+        [
+          "selectedFilterIds",
+          "33560_1540283"
+        ],
+        [
+          "selectedFilterIds",
+          "33560_1540282"
+        ],
+        [
+          "selectedFilterIds",
+          "33560_1540236"
+        ],
+        [
+          "selectedFilterIds",
+          "33560_1540229"
+        ],
+        [
+          "selectedFilterIds",
+          "33560_1540235"
+        ],
+        [
+          "selectedFilterIds",
+          "33560_1540234"
+        ],
+        [
+          "selectedFilterIds",
+          "33560_1540233"
+        ],
+        [
+          "selectedFilterIds",
+          "33560_1540228"
+        ],
+        [
+          "selectedFilterIds",
+          "33560_1540276"
+        ],
+        [
+          "selectedFilterIds",
+          "33560_1540273"
+        ],
+        [
+          "selectedFilterIds",
+          "33560_1540272"
+        ],
+        [
+          "selectedFilterIds",
+          "33560_1540230"
+        ]
+      ],
+      "months": {
+        "1540283": 1,
+        "1540282": 2,
+        "1540236": 3,
+        "1540229": 4,
+        "1540235": 5,
+        "1540234": 6,
+        "1540233": 7,
+        "1540228": 8,
+        "1540276": 9,
+        "1540273": 10,
+        "1540272": 11,
+        "1540230": 12
+      },
+      "sha256": "4f1d2c22c7fe69dc28a4376274b90a2512d575afa5443c13e5e283d7a99e14af",
+      "indicator_updated_at": "2026-10-30",
+      "published_at": null
+    },
+    "57788": {
+      "source": "https://www.fedstat.ru/indicator/57788",
+      "endpoint": "https://www.fedstat.ru/indicator/dataGrid.do?id=57788",
+      "parameters": [
+        [
+          "lineObjectIds",
+          "0"
+        ],
+        [
+          "lineObjectIds",
+          "57831"
+        ],
+        [
+          "lineObjectIds",
+          "57939"
+        ],
+        [
+          "lineObjectIds",
+          "30611"
+        ],
+        [
+          "columnObjectIds",
+          "3"
+        ],
+        [
+          "columnObjectIds",
+          "33560"
+        ],
+        [
+          "selectedFilterIds",
+          "0_57788"
+        ],
+        [
+          "selectedFilterIds",
+          "3_2017"
+        ],
+        [
+          "selectedFilterIds",
+          "3_2018"
+        ],
+        [
+          "selectedFilterIds",
+          "3_2019"
+        ],
+        [
+          "selectedFilterIds",
+          "3_2020"
+        ],
+        [
+          "selectedFilterIds",
+          "3_2021"
+        ],
+        [
+          "selectedFilterIds",
+          "3_2022"
+        ],
+        [
+          "selectedFilterIds",
+          "3_2023"
+        ],
+        [
+          "selectedFilterIds",
+          "3_2024"
+        ],
+        [
+          "selectedFilterIds",
+          "3_2025"
+        ],
+        [
+          "selectedFilterIds",
+          "3_2026"
+        ],
+        [
+          "selectedFilterIds",
+          "57831_1688487"
+        ],
+        [
+          "selectedFilterIds",
+          "57831_1849012"
+        ],
+        [
+          "selectedFilterIds",
+          "57939_1758079"
+        ],
+        [
+          "selectedFilterIds",
+          "57939_1758069"
+        ],
+        [
+          "selectedFilterIds",
+          "57939_1758083"
+        ],
+        [
+          "selectedFilterIds",
+          "30611_950352"
+        ],
+        [
+          "selectedFilterIds",
+          "33560_1540283"
+        ],
+        [
+          "selectedFilterIds",
+          "33560_1540282"
+        ],
+        [
+          "selectedFilterIds",
+          "33560_1540236"
+        ],
+        [
+          "selectedFilterIds",
+          "33560_1540229"
+        ],
+        [
+          "selectedFilterIds",
+          "33560_1540235"
+        ],
+        [
+          "selectedFilterIds",
+          "33560_1540234"
+        ],
+        [
+          "selectedFilterIds",
+          "33560_1540233"
+        ],
+        [
+          "selectedFilterIds",
+          "33560_1540228"
+        ],
+        [
+          "selectedFilterIds",
+          "33560_1540276"
+        ],
+        [
+          "selectedFilterIds",
+          "33560_1540273"
+        ],
+        [
+          "selectedFilterIds",
+          "33560_1540272"
+        ],
+        [
+          "selectedFilterIds",
+          "33560_1540230"
+        ]
+      ],
+      "months": {
+        "1540283": 1,
+        "1540282": 2,
+        "1540236": 3,
+        "1540229": 4,
+        "1540235": 5,
+        "1540234": 6,
+        "1540233": 7,
+        "1540228": 8,
+        "1540276": 9,
+        "1540273": 10,
+        "1540272": 11,
+        "1540230": 12
+      },
+      "sha256": "6ff9f33f21ee3816cc2a06d9b7b248ee68bf7ea49fc4460504be208f418c2389",
+      "indicator_updated_at": "2026-10-30",
+      "published_at": null
+    }
+  }
+}
