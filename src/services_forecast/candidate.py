@@ -1,10 +1,16 @@
 """Проверка карточки, обучающей выборки и интерфейса прогноза."""
 
+import sys
 from copy import deepcopy
 from importlib import import_module
+from pathlib import Path
 
+import cloudpickle
+import mlflow
 import numpy as np
 import pandas as pd
+from mlflow.models import ModelSignature
+from mlflow.types import ColSpec, Schema
 
 from .target import FORM_ROWS
 
@@ -35,8 +41,19 @@ def candidate(name):
         raise ValueError("history_columns должен быть списком имён столбцов")
     if len(columns) != len(set(columns)) or set(columns) - allowed:
         raise ValueError(f"Некорректные history_columns: {columns}")
-    if card["drivers"]:
-        raise ValueError("Для этой оценки нужна модель без внешних показателей")
+    names = set()
+    if not isinstance(card["drivers"], list):
+        raise ValueError("drivers должен быть списком показателей")
+    for driver in card["drivers"]:
+        if not isinstance(driver, dict):
+            raise ValueError("Для драйвера нужны name и unit")
+        name = driver["name"]
+        unit = driver["unit"]
+        if not isinstance(name, str) or not name.strip() or not isinstance(unit, str) or not unit.strip():
+            raise ValueError("Для драйвера нужны name и unit")
+        if name in names | allowed | {"month", "complete", "territory", "forecast_rub"}:
+            raise ValueError(f"Повтор или зарезервированное имя драйвера: {name}")
+        names.add(name)
     return module.Model, card
 
 
@@ -76,8 +93,59 @@ def complete_history(path):
     return frame.loc[frame.index[boundary][-1] :].reset_index(drop=True)
 
 
+def read_drivers(path, months, names):
+    table = pd.DataFrame({"month": list(months)})
+    if names:
+        if path is None:
+            raise ValueError(f"Для {', '.join(names)} требуется CSV за {months[0]} — {months[-1]}")
+        source = pd.read_csv(path, float_precision="round_trip")
+        missing = set(["month", *names]) - set(source.columns)
+        if missing:
+            raise ValueError(f"В {path} нет столбцов {sorted(missing)}")
+        table = table.merge(source[["month", *names]], on="month", how="left", validate="one_to_one")
+        check_numbers(table, names)
+        table[names] = table[names].astype(float)
+    return table
+
+
+def train_model(model_class, history, params, scenario, destination):
+    """Сохраняем состояние и код локальных классов, затем проверяем загрузку."""
+    fitted = model_class().fit(history.copy(), deepcopy(params))
+
+    class Adapter(mlflow.pyfunc.PythonModel):
+        def predict(self, context, model_input):
+            return fitted.predict(model_input.copy())
+
+    modules = [m for name, m in sys.modules.copy().items() if name.startswith("services_forecast.models.")]
+    for module in modules:
+        cloudpickle.register_pickle_by_value(module)
+    try:
+        requirements = Path("requirements.lock").read_text().splitlines()
+        signature = ModelSignature(
+            inputs=Schema(
+                [ColSpec("string", "month"), *[ColSpec("double", c) for c in scenario.columns[1:]]]
+            ),
+            outputs=Schema([ColSpec("string", "month"), ColSpec("double", "forecast_rub")]),
+        )
+        mlflow.pyfunc.save_model(
+            signature=signature,
+            path=str(destination),
+            python_model=Adapter(),
+            input_example=scenario,
+            pip_requirements=[s for s in requirements if not s.startswith(("httpx=", "httpcore=", "ruff="))],
+        )
+    finally:
+        for module in modules:
+            cloudpickle.unregister_pickle_by_value(module)
+    return mlflow.pyfunc.load_model(str(destination))
+
+
 def predict(model, scenario):
-    result = model.predict(scenario.copy())
+    # CSV с целыми значениями драйверов читается как int64. PyFunc ожидает double.
+    drivers = [c for c in scenario.columns if c != "month"]
+    check_numbers(scenario, drivers)
+    request = scenario.astype({name: "float64" for name in drivers})
+    result = model.predict(request)
     if not isinstance(result, pd.DataFrame) or list(result.columns) != ["month", "forecast_rub"]:
         raise ValueError("Модель должна вернуть DataFrame со столбцами month, forecast_rub")
     months = list(result["month"])

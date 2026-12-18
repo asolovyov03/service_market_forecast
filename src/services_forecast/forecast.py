@@ -1,27 +1,47 @@
-"""Оценка моделей по последним 12 полным месяцам."""
+"""Оценка и сравнение моделей."""
 
+import argparse
+import sys
 from pathlib import Path
 
-from .candidate import candidate, check_length, check_numbers, complete_history, predict
-from .quality import cases
+from mlflow.exceptions import MlflowException
+
+from .pipeline import evaluate
+from .quality import compare_evaluations
+from .tracking import configure_tracking, finished_run
 
 
-def evaluate(name, monthly):
-    model_class, card = candidate(name)
-    full = complete_history(monthly)
-    check_length(full, card["min_history_months"] + 12)
-    history = full.iloc[:-12][["month", *card["history_columns"]]]
-    check_numbers(history, card["history_columns"])
-    model = model_class().fit(history, card["params"])
-    window = cases(full)
-    result = predict(model, window[["month"]])
-    result["total_rub"] = window["total_rub"]
-    result["absolute_error_rub"] = (result.forecast_rub - result.total_rub).abs()
-    return result
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    evaluation = commands.add_parser("eval", help="оценить модуль вместе с сезонным baseline")
+    evaluation.add_argument("candidate")
+    evaluation.add_argument("--baseline-id", help="использовать уже оценённый baseline")
+    compare = commands.add_parser("compare")
+    compare.add_argument("eval_ids", nargs="+")
+    evaluation.add_argument("monthly", type=Path, nargs="?", default=Path("eval/monthly.csv"))
+    evaluation.add_argument("--history-drivers", type=Path)
+    evaluation.add_argument("--scenario", type=Path)
+    args = parser.parse_args()
+    try:
+        configure_tracking()
+        if args.command == "compare":
+            print(compare_evaluations(args.eval_ids).to_csv(index=False), end="")
+        elif args.command == "eval":
+            run_id = evaluate(
+                args.candidate,
+                args.monthly,
+                history_drivers=args.history_drivers,
+                scenario_csv=args.scenario,
+                baseline_id=args.baseline_id,
+            )
+            baseline = finished_run(run_id, "eval").data.tags.get("baseline_id")
+            if baseline:
+                print(compare_evaluations([baseline, run_id]).to_string(index=False), file=sys.stderr)
+            print(run_id)
+    except (ValueError, KeyError, OSError, AssertionError, MlflowException) as exc:
+        sys.exit(f"{args.command}: {exc}")
 
 
 if __name__ == "__main__":
-    for name in ("seasonal_naive", "seasonal_drift"):
-        result = evaluate(name, Path("eval/monthly.csv"))
-        print(name, result.to_string(index=False, float_format="{:,.2f}".format), sep="\n")
-        print(f"MAE 12 = {result.absolute_error_rub.mean() / 1e9:.6f} млрд ₽")
+    main()

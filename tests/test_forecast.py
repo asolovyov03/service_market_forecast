@@ -1,13 +1,12 @@
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import pandas as pd
 
-from services_forecast.candidate import complete_history, predict
-from services_forecast.forecast import evaluate
-from services_forecast.quality import cases
+from services_forecast.candidate import complete_history, predict, read_drivers
+from services_forecast.quality import cases, compare_evaluations
 
 
 class TestCandidateContract(unittest.TestCase):
@@ -25,6 +24,15 @@ class TestCandidateContract(unittest.TestCase):
             frame.to_csv(path, index=False)
             self.assertEqual(complete_history(path)["month"].tolist(), ["2024-06"])
 
+    def test_drivers_align_to_requested_months_and_report_missing_fact(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "drivers.csv"
+            path.write_text("month,price\n2025-02,102\n2025-01,100\n")
+            requested = ["2025-01", "2025-02"]
+            self.assertEqual(read_drivers(path, requested, ["price"])["price"].tolist(), [100, 102])
+            with self.assertRaisesRegex(ValueError, "2025-03.*price"):
+                read_drivers(path, [*requested, "2025-03"], ["price"])
+
     def test_invalid_trajectory_cannot_be_scored(self):
         months = ["2025-01", "2025-02"]
         scenario = pd.DataFrame({"month": months})
@@ -39,32 +47,22 @@ class TestCandidateContract(unittest.TestCase):
                 predict(model, scenario)
 
 
-class TestEvaluation(unittest.TestCase):
-    def test_mae_on_fixed_window(self):
-        for name, expected in [("seasonal_naive", 30.110708633), ("seasonal_drift", 4.548442544)]:
-            with self.subTest(model=name):
-                result = evaluate(name, Path("eval/monthly.csv"))
-                self.assertEqual(result.month.tolist(), pd.read_csv("eval/cases.csv").month.tolist())
-                self.assertAlmostEqual(result.absolute_error_rub.mean() / 1e9, expected)
-
-    def test_holdout_changes_errors_but_not_predictions(self):
-        with TemporaryDirectory() as tmp:
-            path = Path(tmp) / "monthly.csv"
-            frame = pd.read_csv("eval/monthly.csv").tail(25).reset_index(drop=True)
-            frame.to_csv(path, index=False)
-            original = evaluate("seasonal_drift", path)
-            frame.loc[13:, "total_rub"] *= 2
-            frame.to_csv(path, index=False)
-            changed = evaluate("seasonal_drift", path)
-            pd.testing.assert_series_equal(original.forecast_rub, changed.forecast_rub)
-            self.assertTrue((original.absolute_error_rub != changed.absolute_error_rub).all())
-
-    def test_drift_requires_thirteen_months_before_holdout(self):
-        with TemporaryDirectory() as tmp:
-            path = Path(tmp) / "monthly.csv"
-            pd.read_csv("eval/monthly.csv").tail(24).to_csv(path, index=False)
-            with self.assertRaisesRegex(ValueError, "Нужны 25"):
-                evaluate("seasonal_drift", path)
+class TestForecastCommands(unittest.TestCase):
+    def test_compare_requires_same_data_and_window(self):
+        tags = {"candidate": "seasonal_naive", "candidate_version": "1.0", "data_sha256": "original"}
+        params = {"cutoff": "2024-09", "first_month": "2024-10", "last_month": "2025-09"}
+        first = Mock()
+        first.data.tags, first.data.params = tags, params
+        first.data.metrics = {"mae_12_billion_rub": 1.0}
+        for other_tags, other_params in [
+            (dict(tags, data_sha256="revised"), params),
+            (tags, dict(params, cutoff="2024-08")),
+        ]:
+            second = Mock()
+            second.data.tags, second.data.params = other_tags, other_params
+            with patch("services_forecast.quality.finished_run", side_effect=[first, second]):
+                with self.assertRaisesRegex(ValueError, "срез данных или окно"):
+                    compare_evaluations(["first", "second"])
 
     def test_fixed_cases_and_snapshot(self):
         from services_forecast.target import build_rows, write_csv

@@ -8,9 +8,22 @@ version = "0.1.0"
 description = "Помесячный прогноз оборота выбранных категорий услуг в России"
 requires-python = ">=3.13,<3.14"
 dependencies = [
+    "mlflow-skinny>=3.18,<4",
+    "sqlalchemy>=2,<3",
+    "alembic>=1.13,<2",
+    "numpy>=2,<3",
     "pandas>=2.2.3,<3",
-    "openpyxl>=3.1.5,<4",
+    "cloudpickle>=3,<4",
 ]
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[project.scripts]
+forecast = "services_forecast.forecast:main"
+
+[tool.ruff]
+line-length = 110
+
+[tool.ruff.lint]
+extend-select = ["ARG001"]
