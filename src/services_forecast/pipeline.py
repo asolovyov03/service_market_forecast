@@ -1,4 +1,4 @@
-"""Оценка конфигурации и сохранение результатов в MLflow."""
+"""Общая подготовка данных, оценка и переобучение выбранной конфигурации."""
 
 import json
 import shutil
@@ -6,17 +6,20 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import mlflow
+import pandas as pd
 
 from .candidate import (
     candidate,
     check_length,
     check_numbers,
     complete_history,
+    month_period,
     predict,
     read_drivers,
     train_model,
 )
-from .quality import METRIC, cases
+from .quality import METRIC, cases, validate, verified_score
+from .replay import annual_totals, verify_replay
 from .tracking import digest, finished_run, lineage, log_context, policy
 
 
@@ -26,18 +29,20 @@ def calculate(
     *,
     history_drivers=None,
     scenario_csv=None,
+    release_date=None,
+    eval_id=None,
     baseline_id=None,
 ):
     model_class, card = candidate(name)
     drivers = [item["name"] for item in card["drivers"]]
-    stage = "eval"
+    stage = "refit" if eval_id else "eval"
     with TemporaryDirectory() as workspace:
         files = Path(workspace)
         snapshot = files / "monthly.csv"
         shutil.copyfile(monthly, snapshot)
         full = complete_history(snapshot)
         check_length(full, card["min_history_months"] + 12)
-        history = full.iloc[:-12]
+        history = full if eval_id else full.iloc[:-12]
         cutoff = history["month"].iloc[-1]
         context = lineage()
         tags = {
@@ -49,13 +54,32 @@ def calculate(
             "dataset": monthly.parent.name,
             "data_sha256": digest(snapshot),
         }
-        if baseline_id:
-            if finished_run(baseline_id, "eval").data.tags["candidate"] != policy()["baseline"]:
-                raise ValueError("Укажите ID сезонного baseline")
-            tags["baseline_id"] = baseline_id
-        months = full["month"].tail(12).tolist()
-        cases(full).to_csv(files / "cases.csv", index=False)
-        tags["eval_sha256"] = digest(files / "cases.csv")
+        if eval_id:
+            gate = validate(eval_id, snapshot)
+            if finished_run(eval_id, "eval").data.tags["candidate"] != name:
+                raise ValueError("Выбран другой кандидат")
+            if month_period(cutoff) > pd.Period(release_date, freq="M"):
+                raise ValueError(f"Факт {cutoff} позже даты выпуска {release_date}")
+            months = (
+                pd.period_range(month_period(cutoff) + 1, f"{release_date.year + 1}-12", freq="M")
+                .astype(str)
+                .tolist()
+            )
+            tags.update(
+                eval_id=eval_id,
+                release_date=release_date.isoformat(),
+                baseline_id=gate["baseline_id"],
+                eval_sha256=finished_run(eval_id, "eval").data.tags["eval_sha256"],
+            )
+        else:
+            if baseline_id:
+                verified_score(baseline_id, snapshot, context)
+                if finished_run(baseline_id, "eval").data.tags["candidate"] != policy()["baseline"]:
+                    raise ValueError("Укажите ID сезонного baseline")
+                tags["baseline_id"] = baseline_id
+            months = full["month"].tail(12).tolist()
+            cases(full).to_csv(files / "cases.csv", index=False)
+            tags["eval_sha256"] = digest(files / "cases.csv")
         training = history[["month", *card["history_columns"]]].copy()
         check_numbers(training, card["history_columns"])
         training = training.merge(
@@ -76,19 +100,27 @@ def calculate(
             mlflow.log_dict(card, "candidate/candidate.json")
             training.to_csv(files / "training.csv", index=False)
             scenario.to_csv(files / "scenario.csv", index=False)
-            for key in ("training", "scenario"):
-                mlflow.set_tag(key + "_sha256", digest(files / (key + ".csv")))
             if scenario_csv:
                 shutil.copyfile(scenario_csv, files / "scenario_input.csv")
             model = train_model(model_class, training, card["params"], scenario, files / "model")
             result = predict(model, scenario)
-            result = result.merge(
-                full.tail(12)[["month", "total_rub"]], on="month", validate="one_to_one"
-            )
-            result["absolute_error_rub"] = (result["forecast_rub"] - result["total_rub"]).abs()
-            mlflow.log_metric(METRIC, result["absolute_error_rub"].mean() / 1e9)
+            if eval_id:
+                annual_totals(full, result, release_date.year).to_csv(files / "annual.csv", index=False)
+                mlflow.log_dict(gate, "gate.json")
+            else:
+                result = result.merge(
+                    full.tail(12)[["month", "total_rub"]], on="month", validate="one_to_one"
+                )
+                result["absolute_error_rub"] = (result["forecast_rub"] - result["total_rub"]).abs()
+                mlflow.log_metric(METRIC, result["absolute_error_rub"].mean() / 1e9)
             result.to_csv(files / "forecast.csv", index=False)
+            for key in ("training", "scenario", "forecast", "annual"):
+                path = files / f"{key}.csv"
+                if path.exists():
+                    mlflow.set_tag(f"{key}_sha256", digest(path))
             mlflow.log_artifacts(str(files))
+            if eval_id:
+                verify_replay(run.info.run_id)
             return run.info.run_id
 
 
@@ -96,3 +128,8 @@ def evaluate(name, monthly, *, baseline_id=None, **inputs):
     if name != policy()["baseline"] and not baseline_id:
         baseline_id = calculate(policy()["baseline"], monthly)
     return calculate(name, monthly, baseline_id=baseline_id, **inputs)
+
+
+def refit(eval_id, monthly, release_date, **inputs):
+    name = finished_run(eval_id, "eval").data.tags["candidate"]
+    return calculate(name, monthly, eval_id=eval_id, release_date=release_date, **inputs)

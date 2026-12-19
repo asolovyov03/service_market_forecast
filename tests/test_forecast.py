@@ -1,3 +1,9 @@
+import csv
+import json
+import os
+import shutil
+import subprocess
+import sys
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -6,7 +12,7 @@ from unittest.mock import Mock, patch
 import pandas as pd
 
 from services_forecast.candidate import complete_history, predict, read_drivers
-from services_forecast.quality import cases, compare_evaluations
+from services_forecast.quality import cases, compare_evaluations, passes_gate
 
 
 class TestCandidateContract(unittest.TestCase):
@@ -64,6 +70,18 @@ class TestForecastCommands(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "срез данных или окно"):
                     compare_evaluations(["first", "second"])
 
+    def test_gate_is_inclusive_and_handles_zero(self):
+        for score, base, accepted in [
+            (9, 10, True),
+            (9.01, 10, False),
+            (0, 0, True),
+            (1, 0, False),
+            (float("nan"), 1, False),
+            (1, float("inf"), False),
+        ]:
+            with self.subTest(score=score):
+                self.assertEqual(passes_gate(score, base, 0.10), accepted)
+
     def test_fixed_cases_and_snapshot(self):
         from services_forecast.target import build_rows, write_csv
 
@@ -74,3 +92,58 @@ class TestForecastCommands(unittest.TestCase):
             self.assertEqual(
                 cases(complete_history(path)).to_csv(index=False), Path("eval/cases.csv").read_text()
             )
+
+    def test_cli_end_to_end(self):
+        work, cli = self.workspace()
+        selected = cli("eval", "seasonal_drift")
+        gate = json.loads(cli("validate", selected))
+        self.assertAlmostEqual(gate["score"], 4.54844254444445)
+        self.assertAlmostEqual(gate["baseline"], 30.1107086333333)
+        weak = cli("eval", "seasonal_naive", "--baseline-id", gate["baseline_id"])
+        self.assertIn("выше порога", cli("release", weak, ok=False))
+        self.assertFalse((work / "outputs/releases").exists())
+        rows = (work / "eval/monthly.csv").read_bytes().splitlines(keepends=True)
+        (work / "august.csv").write_bytes(b"".join(rows[:-1]))
+        self.assertIn("Срез данных", cli("release", selected, "august.csv", ok=False))
+        rid = cli("release", selected, "--date", "2026-12-08")
+        self.assertEqual(cli("publish", rid), rid)
+        replay = list(csv.DictReader(cli("replay", rid).splitlines()))
+        self.assertEqual(len(replay), 15)
+        bundle = work / "outputs/releases" / rid
+        self.assertEqual(replay, list(csv.DictReader((bundle / "forecast.csv").read_text().splitlines())))
+        self.assertEqual(replay[-1]["month"], "2027-12")
+        self.assertEqual(len(pd.read_csv(bundle / "annual.csv")), 2)
+        self.assertEqual(cli("verify", rid), rid)
+        (bundle / "forecast.csv").write_text("changed")
+        self.assertIn("повреждён", cli("verify", rid, ok=False))
+
+    def workspace(self):
+        work = Path(self.enterContext(TemporaryDirectory()))
+        root = Path(__file__).resolve().parents[1]
+        for name in ["requirements.lock", "eval"]:
+            (work / name).symlink_to(root / name)
+        shutil.copytree(
+            root / "src/services_forecast",
+            work / "src/services_forecast",
+            ignore=shutil.ignore_patterns("__pycache__"),
+        )
+        env = dict(
+            os.environ, PYTHONPATH=str(work / "src"), MLFLOW_TRACKING_URI=f"sqlite:///{work / 'tracking.db'}"
+        )
+        env.pop("MLFLOW_REGISTRY_URI", None)
+
+        def cli(*args, module="forecast", ok=True):
+            result = subprocess.run(
+                [sys.executable, "-m", f"services_forecast.{module}", *args],
+                cwd=work,
+                env=env,
+                capture_output=True,
+                text=True,
+            )
+            if ok:
+                self.assertEqual(result.returncode, 0, result.stderr)
+                return result.stdout.strip()
+            self.assertNotEqual(result.returncode, 0)
+            return result.stderr
+
+        return work, cli

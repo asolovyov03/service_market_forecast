@@ -1,13 +1,17 @@
-"""Оценка и сравнение моделей."""
+"""Оценка, ручной выбор, выпуск и воспроизведение прогноза рынка услуг."""
 
 import argparse
+import json
 import sys
+from datetime import date
 from pathlib import Path
 
 from mlflow.exceptions import MlflowException
 
-from .pipeline import evaluate
-from .quality import compare_evaluations
+from .pipeline import evaluate, refit
+from .quality import compare_evaluations, validate
+from .release import RELEASES, publish, verify_bundle
+from .replay import verify_replay
 from .tracking import configure_tracking, finished_run
 
 
@@ -19,14 +23,39 @@ def main():
     evaluation.add_argument("--baseline-id", help="использовать уже оценённый baseline")
     compare = commands.add_parser("compare")
     compare.add_argument("eval_ids", nargs="+")
-    evaluation.add_argument("monthly", type=Path, nargs="?", default=Path("eval/monthly.csv"))
-    evaluation.add_argument("--history-drivers", type=Path)
-    evaluation.add_argument("--scenario", type=Path)
+    gate = commands.add_parser("validate")
+    gate.add_argument("eval_id")
+    publishing = commands.add_parser("publish")
+    publishing.add_argument("refit_id")
+    release = commands.add_parser("release", help="проверить, переобучить и опубликовать")
+    training = commands.add_parser("refit")
+    for sub in (release, training):
+        sub.add_argument("eval_id")
+        sub.add_argument("--date", type=date.fromisoformat, default=date.today())
+    for sub in (evaluation, release, training, gate, publishing):
+        sub.add_argument("monthly", type=Path, nargs="?", default=Path("eval/monthly.csv"))
+    for sub in (evaluation, release, training):
+        sub.add_argument("--history-drivers", type=Path)
+        sub.add_argument("--scenario", type=Path)
+    replay = commands.add_parser("replay")
+    replay.add_argument("release_id")
+    replay.add_argument("--scenario", type=Path)
+    commands.add_parser("verify").add_argument("release_id")
     args = parser.parse_args()
     try:
         configure_tracking()
         if args.command == "compare":
             print(compare_evaluations(args.eval_ids).to_csv(index=False), end="")
+        elif args.command == "replay":
+            finished_run(args.release_id, "release")
+            print(verify_replay(args.release_id, args.scenario).to_csv(index=False), end="")
+        elif args.command == "verify":
+            verify_bundle(RELEASES / args.release_id, args.release_id)
+            print(args.release_id)
+        elif args.command == "validate":
+            print(json.dumps(validate(args.eval_id, args.monthly), ensure_ascii=False))
+        elif args.command == "publish":
+            print(publish(args.refit_id, args.monthly))
         elif args.command == "eval":
             run_id = evaluate(
                 args.candidate,
@@ -39,6 +68,15 @@ def main():
             if baseline:
                 print(compare_evaluations([baseline, run_id]).to_string(index=False), file=sys.stderr)
             print(run_id)
+        else:
+            run_id = refit(
+                args.eval_id,
+                args.monthly,
+                args.date,
+                history_drivers=args.history_drivers,
+                scenario_csv=args.scenario,
+            )
+            print(publish(run_id, args.monthly) if args.command == "release" else run_id)
     except (ValueError, KeyError, OSError, AssertionError, MlflowException) as exc:
         sys.exit(f"{args.command}: {exc}")
 

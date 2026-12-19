@@ -36,6 +36,13 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def checked_csv(run, name):
+    path = artifact(run.info.run_id, f"{name}.csv")
+    if digest(path) != run.data.tags.get(f"{name}_sha256"):
+        raise ValueError(f"Контрольная сумма {name}.csv не совпадает")
+    return path
+
+
 def policy():
     return json.loads(POLICY_PATH.read_text())
 
