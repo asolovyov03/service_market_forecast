@@ -93,17 +93,24 @@ def complete_history(path):
     return frame.loc[frame.index[boundary][-1] :].reset_index(drop=True)
 
 
-def read_drivers(path, months, names):
+def read_drivers(path, months, names, *, partial=False):
     table = pd.DataFrame({"month": list(months)})
     if names:
         if path is None:
+            if partial:
+                return table.reindex(columns=["month", *names])
             raise ValueError(f"Для {', '.join(names)} требуется CSV за {months[0]} — {months[-1]}")
         source = pd.read_csv(path, float_precision="round_trip")
-        missing = set(["month", *names]) - set(source.columns)
+        required = ["month"] if partial else ["month", *names]
+        missing = set(required) - set(source.columns)
         if missing:
             raise ValueError(f"В {path} нет столбцов {sorted(missing)}")
-        table = table.merge(source[["month", *names]], on="month", how="left", validate="one_to_one")
-        check_numbers(table, names)
+        source = source.reindex(columns=["month", *names])
+        table = table.merge(source, on="month", how="left", validate="one_to_one")
+        for name in names:
+            observed = table.dropna(subset=[name]) if partial else table
+            if not observed.empty:
+                check_numbers(observed, [name])
         table[names] = table[names].astype(float)
     return table
 

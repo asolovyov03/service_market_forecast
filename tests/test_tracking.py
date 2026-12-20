@@ -1,3 +1,4 @@
+import json
 import unittest
 from contextlib import chdir
 from datetime import date
@@ -9,6 +10,7 @@ import mlflow
 import pandas as pd
 
 from services_forecast.pipeline import evaluate, refit
+from services_forecast.plan_fact import plan_fact
 from services_forecast.quality import METRIC, compare_evaluations
 from services_forecast.release import checksums, publish
 from services_forecast.tracking import artifact, digest, finished_run
@@ -59,6 +61,49 @@ class TestTrackedEvaluation(unittest.TestCase):
         pd.testing.assert_frame_equal(
             model.predict(scenario), saved[["month", "forecast_rub"]], check_exact=True
         )
+
+    def test_saved_release_uses_published_driver_and_survives_a_late_actual(self):
+        from services_forecast.models import seasonal_drift
+
+        class TestDriverModel(seasonal_drift.Model):
+            def predict(self, scenario):
+                result = super().predict(scenario)
+                result["forecast_rub"] += scenario["driver"].cumsum()
+                return result
+
+        card = dict(seasonal_drift.CONFIG, drivers=[{"name": "driver", "unit": "руб."}])
+        history = pd.read_csv(self.monthly).tail(33)
+        drivers = Path("history.csv")
+        history[["month"]].assign(driver=0).to_csv(drivers, index=False)
+        plan = Path("plan.csv")
+        pd.DataFrame({"month": pd.period_range("2026-10", "2027-12", freq="M"), "driver": 3}).to_csv(
+            plan, index=False
+        )
+        published = Path("published.csv")
+        published.write_text("month,driver\n2026-10,5\n")
+        with patch.multiple(seasonal_drift, CONFIG=card, Model=TestDriverModel):
+            selected = evaluate("seasonal_drift", self.monthly, history_drivers=drivers, scenario_csv=drivers)
+            rid = refit(
+                selected,
+                self.monthly,
+                date(2026, 12, 8),
+                history_drivers=drivers,
+                scenario_csv=plan,
+                published_drivers=published,
+            )
+            publish(rid, self.monthly)
+        self.assertEqual(artifact(rid, "scenario_input.csv").read_bytes(), plan.read_bytes())
+        self.assertEqual(pd.read_csv(artifact(rid, "scenario.csv")).driver.tolist(), [5] + [3] * 14)
+        actual = Path("actual.csv")
+        history.tail(1).assign(month="2026-11").to_csv(actual, index=False)
+        partial = plan_fact(rid, "2026-11", actual, published)
+        self.assertEqual(partial["status"], "incomplete")
+        published.write_text("month,driver\n2026-10,4\n2026-11,1\n")
+        report = plan_fact(rid, "2026-11", actual, published)
+        self.assertEqual(report["factors"][0]["contribution_rub"], -3)
+        self.assertEqual(report["factors"][0]["difference"], -2)
+        self.assertNotEqual(report["report_id"], partial["report_id"])
+        self.assertEqual(json.loads(artifact(partial["report_id"], "report.json").read_text()), partial)
 
     def test_holdout_changes_errors_but_not_predictions(self):
         path = Path("monthly.csv")

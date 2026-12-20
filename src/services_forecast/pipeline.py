@@ -23,12 +23,29 @@ from .replay import annual_totals, verify_replay
 from .tracking import digest, finished_run, lineage, log_context, policy
 
 
+def release_scenario(months, drivers, assumptions, published, release_date):
+    """Свести месячные предпосылки и уже доступные на дату выпуска факты."""
+    if published is None:
+        return read_drivers(assumptions, months, drivers)
+    if not drivers:
+        raise ValueError("У модели нет драйверов для подстановки факта")
+    plan = read_drivers(assumptions, months, drivers, partial=True)
+    facts = read_drivers(published, months, drivers, partial=True)
+    future = facts["month"] > release_date.strftime("%Y-%m")
+    if facts.loc[future, drivers].notna().any().any():
+        raise ValueError("Фактические значения драйверов относятся к месяцу после даты выпуска")
+    plan[drivers] = facts[drivers].fillna(plan[drivers])
+    check_numbers(plan, drivers)
+    return plan
+
+
 def calculate(
     name,
     monthly,
     *,
     history_drivers=None,
     scenario_csv=None,
+    published_drivers=None,
     release_date=None,
     eval_id=None,
     baseline_id=None,
@@ -85,7 +102,16 @@ def calculate(
         training = training.merge(
             read_drivers(history_drivers, training.month.tolist(), drivers), on="month", validate="one_to_one"
         )
-        scenario = read_drivers(scenario_csv, months, drivers)
+        if scenario_csv:
+            shutil.copyfile(scenario_csv, files / "scenario_input.csv")
+            scenario_csv = files / "scenario_input.csv"
+        if eval_id:
+            if published_drivers:
+                shutil.copyfile(published_drivers, files / "published_drivers.csv")
+                published_drivers = files / "published_drivers.csv"
+            scenario = release_scenario(months, drivers, scenario_csv, published_drivers, release_date)
+        else:
+            scenario = read_drivers(scenario_csv, months, drivers)
         with mlflow.start_run(run_name=f"{stage}-{name}-{cutoff}", tags=tags) as run:
             log_context()
             mlflow.log_params(
@@ -100,8 +126,6 @@ def calculate(
             mlflow.log_dict(card, "candidate/candidate.json")
             training.to_csv(files / "training.csv", index=False)
             scenario.to_csv(files / "scenario.csv", index=False)
-            if scenario_csv:
-                shutil.copyfile(scenario_csv, files / "scenario_input.csv")
             model = train_model(model_class, training, card["params"], scenario, files / "model")
             result = predict(model, scenario)
             if eval_id:

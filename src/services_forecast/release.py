@@ -80,7 +80,7 @@ def verify_bundle(directory, run_id):
     run = finished_run(run_id, "release")
     if digest(directory / "manifest.json") != run.data.tags["manifest_sha256"]:
         raise ValueError("Манифест выпуска повреждён")
-    meta, _, _ = load_bundle(directory)
+    meta, model, scenario = load_bundle(directory)
     registered = mlflow.MlflowClient().get_model_version(REGISTRY_NAME, meta["model_version"])
     if (
         meta["release_id"] != run_id
@@ -88,6 +88,7 @@ def verify_bundle(directory, run_id):
         or run.data.tags["model_version"] != meta["model_version"]
     ):
         raise ValueError("Нет соответствия между выпуском, комплектом и Registry")
+    return meta, model, scenario
 
 
 def publish(run_id, monthly, root=RELEASES):

@@ -9,6 +9,7 @@ from pathlib import Path
 from mlflow.exceptions import MlflowException
 
 from .pipeline import evaluate, refit
+from .plan_fact import plan_fact
 from .quality import compare_evaluations, validate
 from .release import RELEASES, publish, verify_bundle
 from .replay import verify_replay
@@ -32,6 +33,7 @@ def main():
     for sub in (release, training):
         sub.add_argument("eval_id")
         sub.add_argument("--date", type=date.fromisoformat, default=date.today())
+        sub.add_argument("--published-drivers", type=Path, help="факты драйверов, доступные к дате выпуска")
     for sub in (evaluation, release, training, gate, publishing):
         sub.add_argument("monthly", type=Path, nargs="?", default=Path("eval/monthly.csv"))
     for sub in (evaluation, release, training):
@@ -41,10 +43,18 @@ def main():
     replay.add_argument("release_id")
     replay.add_argument("--scenario", type=Path)
     commands.add_parser("verify").add_argument("release_id")
+    report = commands.add_parser("plan-fact", help="разложить отклонение от выбранного выпуска")
+    report.add_argument("release_id")
+    report.add_argument("month", help="отчётный месяц YYYY-MM")
+    report.add_argument("monthly", type=Path, help="срез с фактическим оборотом")
+    report.add_argument("--driver-actuals", type=Path, help="факты драйверов с начала горизонта")
     args = parser.parse_args()
     try:
         configure_tracking()
-        if args.command == "compare":
+        if args.command == "plan-fact":
+            result = plan_fact(args.release_id, args.month, args.monthly, args.driver_actuals)
+            print(json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False))
+        elif args.command == "compare":
             print(compare_evaluations(args.eval_ids).to_csv(index=False), end="")
         elif args.command == "replay":
             finished_run(args.release_id, "release")
@@ -75,6 +85,7 @@ def main():
                 args.date,
                 history_drivers=args.history_drivers,
                 scenario_csv=args.scenario,
+                published_drivers=args.published_drivers,
             )
             print(publish(run_id, args.monthly) if args.command == "release" else run_id)
     except (ValueError, KeyError, OSError, AssertionError, MlflowException) as exc:

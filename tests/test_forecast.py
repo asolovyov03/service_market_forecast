@@ -114,8 +114,18 @@ class TestForecastCommands(unittest.TestCase):
         self.assertEqual(replay[-1]["month"], "2027-12")
         self.assertEqual(len(pd.read_csv(bundle / "annual.csv")), 2)
         self.assertEqual(cli("verify", rid), rid)
+        actual = pd.read_csv(work / "eval/monthly.csv").tail(1).assign(month="2026-10")
+        actual.to_csv(work / "actual.csv", index=False)
+        report = json.loads(cli("plan-fact", rid, "2026-10", "actual.csv"))
+        self.assertEqual(report["release_id"], rid)
+        self.assertEqual(report["status"], "complete")
+        self.assertEqual(report["factors"], [])
+        self.assertEqual(report["plan_rub"], float(replay[0]["forecast_rub"]))
+        self.assertEqual(report["residual_rub"], actual.total_rub.item() - report["plan_rub"])
+        self.assertIn("вне горизонта", cli("plan-fact", rid, "2026-09", "actual.csv", ok=False))
         (bundle / "forecast.csv").write_text("changed")
         self.assertIn("повреждён", cli("verify", rid, ok=False))
+        self.assertIn("повреждён", cli("plan-fact", rid, "2026-10", "actual.csv", ok=False))
 
     def workspace(self):
         work = Path(self.enterContext(TemporaryDirectory()))
