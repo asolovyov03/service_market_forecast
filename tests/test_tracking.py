@@ -104,6 +104,12 @@ class TestTrackedEvaluation(unittest.TestCase):
         self.assertEqual(report["factors"][0]["difference"], -2)
         self.assertNotEqual(report["report_id"], partial["report_id"])
         self.assertEqual(json.loads(artifact(partial["report_id"], "report.json").read_text()), partial)
+        for result in (partial, report):
+            folder = Path("outputs/plan_fact") / result["report_id"]
+            for name in ("report.csv", "report.md", "report.json"):
+                self.assertEqual(
+                    (folder / name).read_bytes(), artifact(result["report_id"], name).read_bytes()
+                )
 
     def test_holdout_changes_errors_but_not_predictions(self):
         path = Path("monthly.csv")

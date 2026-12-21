@@ -12,6 +12,7 @@ import pandas as pd
 
 from .candidate import check_numbers, month_period, predict, read_drivers
 from .release import RELEASES, verify_bundle
+from .report import write_report
 from .target import FORM_ROWS
 from .tracking import artifact, digest, lineage, log_context
 
@@ -156,5 +157,11 @@ def plan_fact(release_id, month, monthly, driver_actuals=None):
             report.update(report_id=run.info.run_id, release_id=release_id, territory=territory)
             actuals.to_csv(files / "driver_actuals.csv", index=False)
             mlflow.log_artifacts(str(files))
-            mlflow.log_dict(report, "report.json")
+            root = Path("outputs/plan_fact")
+            root.mkdir(parents=True, exist_ok=True)
+            with TemporaryDirectory(dir=root) as tmp:
+                export = Path(tmp) / "report"
+                write_report(report, export)
+                mlflow.log_artifacts(str(export))
+                export.rename(root / run.info.run_id)
             return report

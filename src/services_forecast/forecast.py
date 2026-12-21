@@ -8,7 +8,7 @@ from pathlib import Path
 
 from mlflow.exceptions import MlflowException
 
-from .pipeline import evaluate, refit
+from .pipeline import assumption_inputs, evaluate, refit
 from .plan_fact import plan_fact
 from .quality import compare_evaluations, validate
 from .release import RELEASES, publish, verify_bundle
@@ -26,18 +26,21 @@ def main():
     compare.add_argument("eval_ids", nargs="+")
     gate = commands.add_parser("validate")
     gate.add_argument("eval_id")
+    gate.add_argument("--prepare-assumptions", action="store_true", help="подготовить ввод для Airflow")
     publishing = commands.add_parser("publish")
     publishing.add_argument("refit_id")
     release = commands.add_parser("release", help="проверить, переобучить и опубликовать")
     training = commands.add_parser("refit")
     for sub in (release, training):
         sub.add_argument("eval_id")
+    for sub in (release, training, gate):
         sub.add_argument("--date", type=date.fromisoformat, default=date.today())
         sub.add_argument("--published-drivers", type=Path, help="факты драйверов, доступные к дате выпуска")
+        sub.add_argument("--history-drivers", type=Path)
     for sub in (evaluation, release, training, gate, publishing):
         sub.add_argument("monthly", type=Path, nargs="?", default=Path("eval/monthly.csv"))
+    evaluation.add_argument("--history-drivers", type=Path)
     for sub in (evaluation, release, training):
-        sub.add_argument("--history-drivers", type=Path)
         sub.add_argument("--scenario", type=Path)
     replay = commands.add_parser("replay")
     replay.add_argument("release_id")
@@ -63,7 +66,13 @@ def main():
             verify_bundle(RELEASES / args.release_id, args.release_id)
             print(args.release_id)
         elif args.command == "validate":
-            print(json.dumps(validate(args.eval_id, args.monthly), ensure_ascii=False))
+            result = validate(args.eval_id, args.monthly)
+            if args.prepare_assumptions:
+                name = finished_run(args.eval_id, "eval").data.tags["candidate"]
+                result["inputs"] = assumption_inputs(
+                    name, args.monthly, args.date, args.history_drivers, args.published_drivers
+                )
+            print(json.dumps(result, ensure_ascii=False, allow_nan=False))
         elif args.command == "publish":
             print(publish(args.refit_id, args.monthly))
         elif args.command == "eval":

@@ -13,6 +13,7 @@ dependencies = [
     "alembic>=1.13,<2",
     "numpy>=2,<3",
     "pandas>=2.2.3,<3",
+    "prophet>=1.6,<2",
     "cloudpickle>=3,<4",
 ]
 

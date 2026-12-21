@@ -1,0 +1,133 @@
+{
+  "source": "https://www.fedstat.ru/indicator/31074",
+  "endpoint": "https://www.fedstat.ru/indicator/dataGrid.do?id=31074",
+  "parameters": [
+    [
+      "lineObjectIds",
+      "0"
+    ],
+    [
+      "lineObjectIds",
+      "57937"
+    ],
+    [
+      "lineObjectIds",
+      "58273"
+    ],
+    [
+      "lineObjectIds",
+      "57831"
+    ],
+    [
+      "lineObjectIds",
+      "30611"
+    ],
+    [
+      "columnObjectIds",
+      "3"
+    ],
+    [
+      "columnObjectIds",
+      "33560"
+    ],
+    [
+      "selectedFilterIds",
+      "0_31074"
+    ],
+    [
+      "selectedFilterIds",
+      "57937_1704140"
+    ],
+    [
+      "selectedFilterIds",
+      "58273_1744147"
+    ],
+    [
+      "selectedFilterIds",
+      "57831_1849012"
+    ],
+    [
+      "selectedFilterIds",
+      "30611_950473"
+    ],
+    [
+      "selectedFilterIds",
+      "3_2024"
+    ],
+    [
+      "selectedFilterIds",
+      "3_2025"
+    ],
+    [
+      "selectedFilterIds",
+      "3_2026"
+    ],
+    [
+      "selectedFilterIds",
+      "33560_1540283"
+    ],
+    [
+      "selectedFilterIds",
+      "33560_1540282"
+    ],
+    [
+      "selectedFilterIds",
+      "33560_1540236"
+    ],
+    [
+      "selectedFilterIds",
+      "33560_1540229"
+    ],
+    [
+      "selectedFilterIds",
+      "33560_1540235"
+    ],
+    [
+      "selectedFilterIds",
+      "33560_1540234"
+    ],
+    [
+      "selectedFilterIds",
+      "33560_1540233"
+    ],
+    [
+      "selectedFilterIds",
+      "33560_1540228"
+    ],
+    [
+      "selectedFilterIds",
+      "33560_1540276"
+    ],
+    [
+      "selectedFilterIds",
+      "33560_1540273"
+    ],
+    [
+      "selectedFilterIds",
+      "33560_1540272"
+    ],
+    [
+      "selectedFilterIds",
+      "33560_1540230"
+    ]
+  ],
+  "months": {
+    "1540283": 1,
+    "1540282": 2,
+    "1540236": 3,
+    "1540229": 4,
+    "1540235": 5,
+    "1540234": 6,
+    "1540233": 7,
+    "1540228": 8,
+    "1540276": 9,
+    "1540273": 10,
+    "1540272": 11,
+    "1540230": 12
+  },
+  "sha256": "f318f09774f110b0c4a25a5536bd42defe091697aea288c20857bb5a691315c7",
+  "indicator_updated_at": "2026-12-18",
+  "published_at": null,
+  "retrieved_at": "2026-12-21T10:47:06.935346+00:00",
+  "end": "2026-11"
+}

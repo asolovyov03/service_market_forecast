@@ -64,14 +64,14 @@ def updated_at(card: str) -> str | None:
     return datetime.strptime(match[1], "%d.%m.%Y").date().isoformat() if match else None
 
 
-def download_indicator(directory: Path, indicator: str, start: date, end: date) -> dict:
+def download_indicator(directory: Path, indicator: str, start: date, end: date, *, build_query=query) -> dict:
     """Сохранить исходный JSON одного показателя и вернуть запись для манифеста."""
     session = build_opener(HTTPCookieProcessor(CookieJar()))
     card_url = BASE + indicator
     with session.open(card_url, timeout=60) as response:
         card = response.read().decode("utf-8")
 
-    params, months = query(card, indicator, start, end)
+    params, months = build_query(card, indicator, start, end)
     endpoint = BASE + "dataGrid.do?id=" + indicator
     request = Request(
         endpoint,

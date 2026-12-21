@@ -23,17 +23,47 @@ from .replay import annual_totals, verify_replay
 from .tracking import digest, finished_run, lineage, log_context, policy
 
 
-def release_scenario(months, drivers, assumptions, published, release_date):
-    """Свести месячные предпосылки и уже доступные на дату выпуска факты."""
-    if published is None:
-        return read_drivers(assumptions, months, drivers)
-    if not drivers:
+def release_months(cutoff, release_date):
+    if month_period(cutoff) > pd.Period(release_date, freq="M"):
+        raise ValueError(f"Факт {cutoff} позже даты выпуска {release_date}")
+    return (
+        pd.period_range(month_period(cutoff) + 1, f"{release_date.year + 1}-12", freq="M")
+        .astype(str)
+        .tolist()
+    )
+
+
+def published_values(months, drivers, published, release_date):
+    if published is not None and not drivers:
         raise ValueError("У модели нет драйверов для подстановки факта")
-    plan = read_drivers(assumptions, months, drivers, partial=True)
     facts = read_drivers(published, months, drivers, partial=True)
     future = facts["month"] > release_date.strftime("%Y-%m")
     if facts.loc[future, drivers].notna().any().any():
         raise ValueError("Фактические значения драйверов относятся к месяцу после даты выпуска")
+    return facts
+
+
+def assumption_inputs(name, monthly, release_date, history_drivers, published_drivers):
+    """Зафиксировать значения для формы и последующего переобучения одним срезом."""
+    _, card = candidate(name)
+    drivers = [item["name"] for item in card["drivers"]]
+    inputs = {"drivers": card["drivers"], "date": release_date.isoformat()}
+    if drivers:
+        history = complete_history(monthly)
+        months = release_months(history.month.iloc[-1], release_date)
+        training = read_drivers(history_drivers, history.month.tolist(), drivers)
+        facts = published_values(months, drivers, published_drivers, release_date)
+        inputs["history"] = training.to_dict("records")
+        inputs["published"] = facts.astype(object).where(facts.notna(), None).to_dict("records")
+    return inputs
+
+
+def release_scenario(months, drivers, assumptions, published, release_date):
+    """Свести месячные предпосылки и уже доступные на дату выпуска факты."""
+    if published is None:
+        return read_drivers(assumptions, months, drivers)
+    plan = read_drivers(assumptions, months, drivers, partial=True)
+    facts = published_values(months, drivers, published, release_date)
     plan[drivers] = facts[drivers].fillna(plan[drivers])
     check_numbers(plan, drivers)
     return plan
@@ -75,13 +105,7 @@ def calculate(
             gate = validate(eval_id, snapshot)
             if finished_run(eval_id, "eval").data.tags["candidate"] != name:
                 raise ValueError("Выбран другой кандидат")
-            if month_period(cutoff) > pd.Period(release_date, freq="M"):
-                raise ValueError(f"Факт {cutoff} позже даты выпуска {release_date}")
-            months = (
-                pd.period_range(month_period(cutoff) + 1, f"{release_date.year + 1}-12", freq="M")
-                .astype(str)
-                .tolist()
-            )
+            months = release_months(cutoff, release_date)
             tags.update(
                 eval_id=eval_id,
                 release_date=release_date.isoformat(),

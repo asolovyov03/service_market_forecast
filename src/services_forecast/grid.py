@@ -26,15 +26,14 @@ DIMENSION_BLOCK = re.compile(
 FILTER_OPTION = re.compile(r"(\d+):\s*\{\s*title:\s*'([^']+)',\s*order:")
 
 
-def parse_dimensions(card: str, indicator: str) -> dict[str, dict[str, str]]:
+def parse_dimensions(card: str, indicator: str, rows=ROW_DIMENSIONS) -> dict[str, dict[str, str]]:
     """Прочитать пары код–название для каждого измерения карточки."""
     text = re.sub(r"\\u([0-9A-Fa-f]{4})", lambda match: chr(int(match[1], 16)), card)
     filters = text.split("filters:", 1)[-1].split("grid.init", 1)[0]
     dimensions = {
-        field: dict(FILTER_OPTION.findall(options))
-        for field, options in DIMENSION_BLOCK.findall(filters)
+        field: dict(FILTER_OPTION.findall(options)) for field, options in DIMENSION_BLOCK.findall(filters)
     }
-    if set(dimensions) != set(ROW_DIMENSIONS + COLUMN_DIMENSIONS):
+    if set(dimensions) != set(rows + COLUMN_DIMENSIONS):
         raise ValueError(f"{indicator}: изменился набор измерений карточки")
     return dimensions
 

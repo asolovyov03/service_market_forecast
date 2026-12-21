@@ -1,3 +1,5 @@
+import csv
+import json
 import unittest
 from datetime import date
 from pathlib import Path
@@ -8,6 +10,7 @@ import pandas as pd
 from services_forecast.candidate import read_drivers
 from services_forecast.pipeline import release_scenario
 from services_forecast.plan_fact import actual_turnover, decompose, shapley
+from services_forecast.report import write_report
 
 
 class Interaction:
@@ -34,6 +37,32 @@ class TestPlanFact(unittest.TestCase):
         self.assertEqual(report["difference_rub"], 3)
         self.assertEqual(report["actual_scenario_forecast_rub"], 9)
 
+    def test_repeatable_exports_include_units_and_balanced_contributions(self):
+        report = decompose(Interaction(), self.plan, self.actuals, self.drivers, 8, 11)
+        report.update(report_id="r", release_id="p", territory="РФ")
+        first, second = self.work / "first", self.work / "second"
+        write_report(report, first)
+        write_report(report, second)
+        for name in ("report.csv", "report.md", "report.json"):
+            self.assertEqual((first / name).read_bytes(), (second / name).read_bytes())
+        self.assertEqual(json.loads((first / "report.json").read_text()), report)
+        with (first / "report.csv").open(encoding="utf-8-sig") as stream:
+            rows = list(csv.DictReader(stream, delimiter=";"))
+        self.assertEqual(rows[1]["Ед. разницы"], "п. п.")
+        self.assertEqual(rows[2]["Ед. разницы"], "руб.")
+        self.assertEqual([row["Вклад, ₽"] for row in rows], ["", "3,50", "-2,50", "2,00", "3,00"])
+        self.assertIn("37,50%", (first / "report.md").read_text())
+
+    def test_no_drivers_and_zero_plan_do_not_invent_a_percentage(self):
+        report = decompose(Interaction(), self.plan, self.actuals, [], 0, 10)
+        report.update(report_id="r", release_id="p", territory="РФ")
+        write_report(report, self.work / "export")
+        summary = (self.work / "export/report.md").read_text()
+        self.assertIn("нет внешних драйверов", summary)
+        self.assertNotIn("%", summary)
+        self.assertIn("10,00", summary)
+        self.assertEqual(report["actual_scenario_forecast_rub"], 0)
+
     def test_missing_prior_month_is_not_imputed(self):
         path = self.work / "drivers.csv"
         path.write_text("month,x,y\n2026-01,2,\n2026-02,1,2\n")
@@ -43,6 +72,13 @@ class TestPlanFact(unittest.TestCase):
         self.assertEqual(report["factors"][1]["missing_months"], ["2026-01"])
         self.assertIsNone(report["factors"][0]["contribution_rub"])
         self.assertIsNone(report["residual_rub"])
+        report.update(report_id="r", release_id="p", territory="РФ")
+        write_report(report, self.work / "partial")
+        with (self.work / "partial/report.csv").open(encoding="utf-8-sig") as stream:
+            rows = list(csv.DictReader(stream, delimiter=";"))
+        self.assertEqual(rows[2]["Нет факта за"], "2026-01")
+        self.assertTrue(all(not row["Вклад, ₽"] for row in rows[1:-1]))
+        self.assertIn("Неполное", (self.work / "partial/report.md").read_text())
 
     def test_one_factor_and_reproducible_sampling(self):
         for count in (1, 8):

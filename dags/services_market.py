@@ -2,17 +2,21 @@
 
 import csv
 import json
+import math
 import os
 import subprocess
 from datetime import datetime, timezone
 from io import StringIO
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
-from airflow.exceptions import AirflowSkipException
 from airflow.providers.standard.operators.hitl import HITLOperator
-from airflow.sdk import Param, dag, get_current_context, task
+from airflow.sdk import BaseOperator, BaseOperatorLink, Param, dag, get_current_context, task
+from airflow.sdk.definitions.param import ParamsDict
+from airflow.sdk.exceptions import AirflowSkipException
 
 STOP = "Завершить без выпуска"
+APPROVE = "Утвердить предпосылки и выпустить прогноз"
 START = datetime(2024, 1, 1, tzinfo=timezone.utc)
 
 
@@ -35,14 +39,101 @@ def command(module, *arguments):
     return result.stdout.strip()
 
 
-def driver_args(options, *, release=False):
-    fields = ["history_drivers", "scenario"]
-    if release:
-        fields.append("published_drivers")
+def driver_args(options, *fields):
     args = []
     for key in fields:
         if options.get(key):
             args.extend([f"--{key.replace('_', '-')}", options[key]])
+    return args
+
+
+def assumption_form(selected):
+    inputs = selected["inputs"]
+    body = [
+        f"Модель **{selected['name']}**, дата выпуска {inputs['date']}.",
+        "Опубликованные значения зафиксированы. Для остальных месяцев предложено последнее известное "
+        "значение. Проверьте и при необходимости измените его перед выпуском.",
+    ]
+    fields = {}
+    for driver in inputs["drivers"]:
+        name, unit = driver["name"], driver["unit"]
+        label = "Инфляция услуг" if name == "services_inflation_yoy" else name
+        last = inputs["history"][-1]
+        body.append(f"**{label} ({unit})** · последний месяц обучения {last['month']} — {last[name]:g}")
+        for row in inputs["published"]:
+            month = row["month"]
+            if row[name] is not None:
+                body.append(f"- {month} — {row[name]:g} {unit} (факт)")
+                last = row
+            else:
+                fields[f"{name}__{month}"] = Param(
+                    last[name], type="number", title=f"{month} · {label}, {unit}", source="task"
+                )
+    return "\n\n".join(body), fields
+
+
+class ApproveAssumptionsOperator(HITLOperator):
+    """Состав полей становится известен после выбора модели и проверки качества."""
+
+    template_fields = (*HITLOperator.template_fields, "selected")
+
+    def __init__(self, *, selected, **kwargs):
+        super().__init__(**kwargs)
+        self.selected = selected
+
+    def execute(self, context):
+        if not self.selected["inputs"]["drivers"]:
+            return {}
+        self.body, fields = assumption_form(self.selected)
+        self.params = ParamsDict(fields)
+        return super().execute(context)
+
+    def execute_complete(self, context, event):
+        if event.get("chosen_options") == [STOP]:
+            raise AirflowSkipException("Аналитик завершил расчёт без утверждения предпосылок")
+        _, fields = assumption_form(self.selected)
+        self.params = ParamsDict(fields)
+        response = super().execute_complete(context, event)
+        values = response["params_input"]
+        if response["chosen_options"] != [APPROVE] or set(values) != set(fields):
+            raise ValueError("Нужно утвердить все месяцы выбранной модели")
+        return {"eval_id": self.selected["eval_id"], "values": values}
+
+
+def release_args(folder, selected, approval):
+    inputs = selected["inputs"]
+    names = [item["name"] for item in inputs["drivers"]]
+    args = ["--date", inputs["date"]]
+    if not names:
+        return args
+    if approval.get("eval_id") != selected["eval_id"]:
+        raise ValueError("Предпосылки не относятся к выбранной оценке")
+    values = approval["values"].copy()
+    assumptions = []
+    for row in inputs["published"]:
+        month = row["month"]
+        plan = {"month": month}
+        for name in names:
+            if row[name] is None:
+                value = values.pop(f"{name}__{month}", None)
+                if type(value) not in (int, float) or not math.isfinite(value):
+                    raise ValueError(f"{month}: требуется число для {name}")
+                plan[name] = value
+        if len(plan) > 1:
+            assumptions.append(plan)
+    if values:
+        raise ValueError("Лишние предпосылки или попытка изменить опубликованный факт")
+    for key, rows in (
+        ("history-drivers", inputs["history"]),
+        ("published-drivers", inputs["published"]),
+        ("scenario", assumptions),
+    ):
+        path = folder / f"{key}.csv"
+        with path.open("w", newline="", encoding="utf-8") as stream:
+            writer = csv.DictWriter(stream, fieldnames=["month", *names])
+            writer.writeheader()
+            writer.writerows(rows)
+        args.extend([f"--{key}", str(path)])
     return args
 
 
@@ -78,7 +169,6 @@ def complete_rows(path):
                         "type": "object",
                         "properties": {
                             "history_drivers": {"type": "string"},
-                            "scenario": {"type": "string"},
                             "published_drivers": {"type": "string"},
                         },
                         "additionalProperties": False,
@@ -138,7 +228,7 @@ def forecast_workflow():
             monthly,
             "--baseline-id",
             baseline_id,
-            *driver_args(candidate),
+            *driver_args(candidate, "history_drivers", "scenario"),
         )
 
     @task
@@ -169,25 +259,32 @@ def forecast_workflow():
         if selected not in choices[0]["options"]:
             raise ValueError("Выбор не относится к текущему сравнению")
         name, eval_id = selected.split(" · ")
-        gate = json.loads(command("forecast", "validate", eval_id, monthly))
+        params = get_current_context()["params"]
+        candidate = next(item for item in params["candidates"] if item["name"] == name)
+        release = candidate.get("release", {})
+        date_args = ["--date", params["release_date"]] if params["release_date"] else []
+        gate = json.loads(
+            command(
+                "forecast",
+                "validate",
+                eval_id,
+                monthly,
+                "--prepare-assumptions",
+                *date_args,
+                *driver_args(release, "history_drivers", "published_drivers"),
+            )
+        )
         if gate["status"] != "passed" or gate["eval_id"] != eval_id:
             raise ValueError("Оценка не прошла проверку качества")
+        inputs = gate.pop("inputs")
         print(gate)
-        return {"name": name, "eval_id": eval_id}
+        return {"name": name, "eval_id": eval_id, "inputs": inputs}
 
     @task
-    def refit(monthly, selected):
-        params = get_current_context()["params"]
-        candidate = next(item for item in params["candidates"] if item["name"] == selected["name"])
-        date_args = ["--date", params["release_date"]] if params["release_date"] else []
-        return command(
-            "forecast",
-            "refit",
-            selected["eval_id"],
-            monthly,
-            *date_args,
-            *driver_args(candidate.get("release", {}), release=True),
-        )
+    def refit(monthly, selected, approval):
+        with TemporaryDirectory() as tmp:
+            args = release_args(Path(tmp), selected, approval)
+            return command("forecast", "refit", selected["eval_id"], monthly, *args)
 
     @task
     def publish(monthly, refit_id):
@@ -209,7 +306,46 @@ def forecast_workflow():
         task_id="manual_selection", subject="Выберите модель для выпуска прогноза рынка услуг"
     ).expand_kwargs(choices)
     selected = validate(monthly, decisions.output, choices)
-    verify(publish(monthly, refit(monthly, selected)))
+    approval = ApproveAssumptionsOperator(
+        task_id="approve_assumptions",
+        subject="Проверьте предпосылки выпуска",
+        options=[APPROVE, STOP],
+        selected=selected,
+    )
+    verify(publish(monthly, refit(monthly, selected, approval.output)))
+
+
+class ReportLink(BaseOperatorLink):
+    def __init__(self, extension):
+        self.extension = extension
+
+    @property
+    def name(self):
+        return f"Скачать {self.extension.upper()}"
+
+    @property
+    def xcom_key(self):
+        return f"_link_plan_fact_{self.extension}"
+
+    def get_link(self, operator, *, ti_key):
+        if not operator.report_id:
+            return ""
+        return f"/services-plan-fact/{operator.report_id}/report.{self.extension}"
+
+
+class PlanFactOperator(BaseOperator):
+    operator_extra_links = tuple(ReportLink(ext) for ext in ("csv", "md", "json"))
+    report_id = None
+
+    def execute(self, context):
+        params = context["params"]
+        args = ["--driver-actuals", params["driver_actuals"]] if params["driver_actuals"] else []
+        output = command(
+            "forecast", "plan-fact", params["release_id"], params["month"], params["monthly"], *args
+        )
+        print(output)
+        self.report_id = json.loads(output)["report_id"]
+        return self.report_id
 
 
 @dag(
@@ -225,17 +361,7 @@ def forecast_workflow():
     },
 )
 def plan_fact_workflow():
-    @task
-    def report():
-        params = get_current_context()["params"]
-        args = ["--driver-actuals", params["driver_actuals"]] if params["driver_actuals"] else []
-        output = command(
-            "forecast", "plan-fact", params["release_id"], params["month"], params["monthly"], *args
-        )
-        print(output)
-        return json.loads(output)["report_id"]
-
-    report()
+    PlanFactOperator(task_id="report")
 
 
 forecast_workflow()

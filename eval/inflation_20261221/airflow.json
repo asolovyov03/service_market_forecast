@@ -1,0 +1,21 @@
+{
+  "monthly": "eval/monthly.csv",
+  "release_date": "2026-12-21",
+  "candidates": [
+    {
+      "name": "seasonal_drift"
+    },
+    {
+      "name": "prophet_trend"
+    },
+    {
+      "name": "prophet_inflation",
+      "history_drivers": "eval/inflation_20261221/inflation.csv",
+      "scenario": "eval/inflation_20261221/inflation.csv",
+      "release": {
+        "history_drivers": "eval/inflation_20261221/inflation.csv",
+        "published_drivers": "eval/inflation_20261221/inflation.csv"
+      }
+    }
+  ]
+}
